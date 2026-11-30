@@ -10,6 +10,7 @@ Ejecución:
 """
 
 import os
+import math
 import time
 import tempfile
 import threading
@@ -51,24 +52,137 @@ except ImportError:
     music21 = None
 
 
-BG = "#121212"
-PANEL = "#1E1E1E"
-PANEL2 = "#252525"
-ORANGE = "#F57C00"
-GREEN = "#66BB6A"
-WHITE = "#F2F2F2"
-MUTED = "#B0B0B0"
-RED = "#EF5350"
+# ------------------------------------------------------------------
+# Paletas de colores cálidos (Naranja + Ámbar + Amarillos + Rojizos + Grises + Blancos)
+# ------------------------------------------------------------------
+WARM_THEMES = {
+    "Ámbar & Brasa": {
+        "bg": "#161311",
+        "panel": "#211D1A",
+        "panel2": "#2D2723",
+        "plot_bg": "#191513",
+        "log_bg": "#110E0D",
+        "orange": "#F57C00",
+        "orange_hover": "#FF9100",
+        "amber": "#FFB300",
+        "yellow": "#FFD54F",
+        "reddish": "#E53935",
+        "terracotta": "#D84315",
+        "white": "#FAF6F0",
+        "muted": "#BDB3A8",
+        "grid": "#3A332E",
+        "selection": "#5C3414",
+        "wave_line": "#F57C00",
+        "cursor": "#FFD54F",
+        "note_head": "#FFB300",
+        "note_highlight": "#E53935",
+        "accidental": "#FF7043",
+        "clef": "#F57C00",
+        "staff_line": "#F2ECE4",
+        "ledger_line": "#9E948B",
+        "chroma_cmap": "inferno",
+    },
+    "Terracota & Sol": {
+        "bg": "#191312",
+        "panel": "#251C1A",
+        "panel2": "#332623",
+        "plot_bg": "#1C1514",
+        "log_bg": "#120D0C",
+        "orange": "#F57C00",
+        "orange_hover": "#FF8F00",
+        "amber": "#FFA000",
+        "yellow": "#FFE082",
+        "reddish": "#D84315",
+        "terracotta": "#BF360C",
+        "white": "#FFFDF9",
+        "muted": "#C7B8B2",
+        "grid": "#40312E",
+        "selection": "#642B18",
+        "wave_line": "#FF7043",
+        "cursor": "#FFE082",
+        "note_head": "#F57C00",
+        "note_highlight": "#FFCA28",
+        "accidental": "#EF5350",
+        "clef": "#FFB300",
+        "staff_line": "#FAF3EB",
+        "ledger_line": "#A69690",
+        "chroma_cmap": "afmhot",
+    },
+    "Oro & Grafito Cálido": {
+        "bg": "#171716",
+        "panel": "#222120",
+        "panel2": "#2F2D2B",
+        "plot_bg": "#1B1A19",
+        "log_bg": "#121110",
+        "orange": "#F57C00",
+        "orange_hover": "#FFA000",
+        "amber": "#FFCA28",
+        "yellow": "#FFF176",
+        "reddish": "#C62828",
+        "terracotta": "#E65100",
+        "white": "#FFFFFF",
+        "muted": "#B8B3AD",
+        "grid": "#3B3936",
+        "selection": "#593A14",
+        "wave_line": "#FFB300",
+        "cursor": "#FFF176",
+        "note_head": "#F57C00",
+        "note_highlight": "#E53935",
+        "accidental": "#FF8A65",
+        "clef": "#FFCA28",
+        "staff_line": "#F5F3F0",
+        "ledger_line": "#99948E",
+        "chroma_cmap": "hot",
+    },
+    "Carmesí & Marfil": {
+        "bg": "#1A1212",
+        "panel": "#261A1A",
+        "panel2": "#352424",
+        "plot_bg": "#1D1414",
+        "log_bg": "#130D0D",
+        "orange": "#F57C00",
+        "orange_hover": "#FF9800",
+        "amber": "#FFB74D",
+        "yellow": "#FFF59D",
+        "reddish": "#E53935",
+        "terracotta": "#AD1457",
+        "white": "#FAF3EB",
+        "muted": "#C9B9B9",
+        "grid": "#422F2F",
+        "selection": "#612525",
+        "wave_line": "#F57C00",
+        "cursor": "#FFF59D",
+        "note_head": "#FFD54F",
+        "note_highlight": "#FF5252",
+        "accidental": "#FF8A80",
+        "clef": "#F57C00",
+        "staff_line": "#FAF3EB",
+        "ledger_line": "#A89898",
+        "chroma_cmap": "magma",
+    },
+}
 
 NOTE_NAMES = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa",
               "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"]
 
+# Índice diatónico dentro de una octava (Do=0, Re=1, Mi=2, Fa=3, Sol=4, La=5, Si=6)
+DIATONIC_STEP_FROM_PC = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]
+
 SCALES_ORDER = ["ms_puntual", "ms", "s", "ns"]
 SCALE_LABELS = {
-    "ms_puntual": "Tiempo (ms - puntual)",
-    "ms": "Tiempo (ms)",
-    "s": "Tiempo (s)",
-    "ns": "Tiempo (ns)",
+    "ms_puntual": "Tiempo (ms - puntual) ⇅",
+    "ms": "Tiempo (ms) ⇅",
+    "s": "Tiempo (s) ⇅",
+    "ns": "Tiempo (ns) ⇅",
+}
+
+ZOOM_OPTIONS = {
+    "Todo": None,
+    "0.5 s": 0.5,
+    "1 s": 1.0,
+    "2 s": 2.0,
+    "5 s": 5.0,
+    "10 s": 10.0,
 }
 
 
@@ -82,13 +196,36 @@ def midi_to_freq(midi):
     return 440.0 * (2.0 ** ((midi - 69) / 12.0))
 
 
+def midi_to_treble_y(midi):
+    """
+    Convierte un número MIDI a su coordenada vertical diatónica exacta en clave de Sol:
+      - Línea 1 (inferior): Mi4 (MIDI 64) -> y = 2.0
+      - Espacio 1:          Fa4 (MIDI 65) -> y = 2.5
+      - Línea 2:            Sol4 (MIDI 67) -> y = 3.0
+      - Espacio 2:          La4 (MIDI 69) -> y = 3.5
+      - Línea 3:            Si4 (MIDI 71) -> y = 4.0
+      - Espacio 3:          Do5 (MIDI 72) -> y = 4.5
+      - Línea 4:            Re5 (MIDI 74) -> y = 5.0
+      - Espacio 4:          Mi5 (MIDI 76) -> y = 5.5
+      - Línea 5 (superior): Fa5 (MIDI 77) -> y = 6.0
+    """
+    pc = int(midi) % 12
+    octave = (int(midi) // 12) - 1
+    diatonic_step = octave * 7 + DIATONIC_STEP_FROM_PC[pc]
+    e4_step = 4 * 7 + 2  # Mi4 = paso 30
+    return 2.0 + (diatonic_step - e4_step) * 0.5
+
+
 class MusicNotesApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Sistema Inteligente de Detección de Notas Musicales")
-        self.root.geometry("1280x850")
-        self.root.minsize(1020, 700)
-        self.root.configure(bg=BG)
+        self.root.geometry("1300x880")
+        self.root.minsize(1060, 740)
+
+        self.current_theme_name = "Ámbar & Brasa"
+        self.theme = WARM_THEMES[self.current_theme_name]
+        self.root.configure(bg=self.theme["bg"])
 
         self.file_path = None
         self.sample_rate = None
@@ -103,9 +240,24 @@ class MusicNotesApp:
         self.chroma_octaves = None
         self.chroma_img_path = None
 
+        # Navegación temporal sincronizada (Onda + Cromagrama)
+        self.view_start_s = 0.0
+        self.view_window_s = None
+        self.wave_cursor = None
+        self.chroma_cursor = None
+
+        # Navegación horizontal del Pentagrama Formal
+        self.staff_offset = 0
+        self.staff_page_size = 12
+        self.selected_note_idx = None
+
         # Resultados y escalas de tiempo
         self.results = []
         self.current_scale = "ms_puntual"
+
+        # Tooltip de señalización en cabecera de tabla
+        self._header_tooltip = None
+        self._header_tooltip_label = None
 
         # Estado de reproducción (Play / Pause / Stop)
         self.is_playing = False
@@ -116,98 +268,268 @@ class MusicNotesApp:
 
         self._configure_styles()
         self._build_ui()
-        self.log("Sistema iniciado. Carga un archivo WAV o usa la simulación de 440 Hz.")
+        self._apply_theme(redraw_plots=False)
+        self._update_scroll_controls()
+        self._update_staff_controls()
+        self.log("Sistema iniciado con paleta cálida. Carga un WAV o usa la simulación de 440 Hz.")
 
     def _configure_styles(self):
+        t = self.theme
         style = ttk.Style()
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure("TProgressbar", troughcolor=PANEL2,
-                        background=ORANGE, bordercolor=PANEL2,
-                        lightcolor=ORANGE, darkcolor=ORANGE)
-        style.configure("Treeview", background=PANEL, foreground=WHITE,
-                        fieldbackground=PANEL, rowheight=27, borderwidth=0)
-        style.configure("Treeview.Heading", background=PANEL2,
-                        foreground=ORANGE, font=("Segoe UI", 10, "bold"))
-        style.map("Treeview", background=[("selected", "#5A3516")],
-                  foreground=[("selected", WHITE)])
+
+        style.configure("TProgressbar",
+                        troughcolor=t["panel2"],
+                        background=t["orange"],
+                        bordercolor=t["panel2"],
+                        lightcolor=t["amber"],
+                        darkcolor=t["terracotta"])
+
+        style.configure("Treeview",
+                        background=t["panel"],
+                        foreground=t["white"],
+                        fieldbackground=t["panel"],
+                        rowheight=27,
+                        borderwidth=0)
+        style.configure("Treeview.Heading",
+                        background=t["panel2"],
+                        foreground=t["orange"],
+                        font=("Segoe UI", 10, "bold"))
+        style.map("Treeview.Heading",
+                  background=[("active", t["grid"])],
+                  foreground=[("active", t["yellow"])])
+        style.map("Treeview",
+                  background=[("selected", t["selection"])],
+                  foreground=[("selected", t["yellow"])])
+
+        style.configure("Horizontal.TScrollbar",
+                        background=t["panel2"],
+                        troughcolor=t["plot_bg"],
+                        bordercolor=t["panel2"],
+                        arrowcolor=t["orange"],
+                        darkcolor=t["panel2"],
+                        lightcolor=t["amber"])
+        style.map("Horizontal.TScrollbar",
+                  background=[("active", t["orange"]), ("pressed", t["amber"])])
+
+        style.configure("TCombobox",
+                        fieldbackground=t["panel2"],
+                        background=t["panel2"],
+                        foreground=t["white"],
+                        arrowcolor=t["orange"],
+                        bordercolor=t["grid"])
+        style.map("TCombobox",
+                  fieldbackground=[("readonly", t["panel2"])],
+                  foreground=[("readonly", t["white"])])
+
+        self.root.option_add("*TCombobox*Listbox.background", t["panel2"])
+        self.root.option_add("*TCombobox*Listbox.foreground", t["white"])
+        self.root.option_add("*TCombobox*Listbox.selectBackground", t["orange"])
+        self.root.option_add("*TCombobox*Listbox.selectForeground", t["white"])
 
     def _build_ui(self):
-        header = tk.Frame(self.root, bg=BG, padx=22, pady=16)
-        header.pack(fill="x")
-        tk.Label(header, text="DETECCIÓN DE NOTAS MUSICALES",
-                 bg=BG, fg=WHITE, font=("Segoe UI", 21, "bold")).pack(anchor="w")
-        tk.Label(header, text="DSP · Cromagrama · Visión Artificial (OpenCV) & Notación Formal",
-                 bg=BG, fg=ORANGE, font=("Segoe UI", 10)).pack(anchor="w", pady=(4, 0))
+        t = self.theme
 
-        top = tk.Frame(self.root, bg=PANEL, padx=14, pady=12)
-        top.pack(fill="x", padx=20, pady=(0, 12))
+        # Encabezado principal + Selector de combinación de colores cálidos
+        self.header_frame = tk.Frame(self.root, bg=t["bg"], padx=22, pady=12)
+        self.header_frame.pack(fill="x")
 
-        self.file_label = tk.Label(top, text="Ningún archivo seleccionado",
-                                   bg=PANEL, fg=MUTED, anchor="w",
+        title_col = tk.Frame(self.header_frame, bg=t["bg"])
+        title_col.pack(side="left", fill="x", expand=True)
+        self.title_col = title_col
+
+        self.title_label = tk.Label(title_col, text="DETECCIÓN DE NOTAS MUSICALES",
+                                    bg=t["bg"], fg=t["white"], font=("Segoe UI", 20, "bold"))
+        self.title_label.pack(anchor="w")
+        self.subtitle_label = tk.Label(
+            title_col,
+            text="DSP · Cromagrama · Visión Artificial (OpenCV) & Notación Formal",
+            bg=t["bg"], fg=t["orange"], font=("Segoe UI", 10)
+        )
+        self.subtitle_label.pack(anchor="w", pady=(3, 0))
+
+        self.theme_frame = tk.Frame(self.header_frame, bg=t["panel"], padx=10, pady=6)
+        self.theme_frame.pack(side="right", anchor="center")
+        self.theme_lbl = tk.Label(self.theme_frame, text="Paleta cálida:",
+                                  bg=t["panel"], fg=t["amber"],
+                                  font=("Segoe UI", 9, "bold"))
+        self.theme_lbl.pack(side="left", padx=(0, 6))
+
+        self.theme_var = tk.StringVar(value=self.current_theme_name)
+        self.theme_combo = ttk.Combobox(
+            self.theme_frame,
+            textvariable=self.theme_var,
+            values=list(WARM_THEMES.keys()),
+            state="readonly",
+            width=18,
+            font=("Segoe UI", 9)
+        )
+        self.theme_combo.pack(side="left")
+        self.theme_combo.bind("<<ComboboxSelected>>", self._on_theme_changed)
+
+        # Barra superior de archivo y reproducción
+        self.top_frame = tk.Frame(self.root, bg=t["panel"], padx=14, pady=11)
+        self.top_frame.pack(fill="x", padx=20, pady=(0, 10))
+
+        self.file_label = tk.Label(self.top_frame, text="Ningún archivo seleccionado",
+                                   bg=t["panel"], fg=t["muted"], anchor="w",
                                    font=("Segoe UI", 10), width=40)
         self.file_label.pack(side="left", fill="x", expand=True, padx=(0, 10))
 
-        self._button(top, "Cargar WAV", self.load_wav).pack(side="left", padx=4)
-        self._button(top, "Simular 440 Hz", self.simulate_tone,
-                     color=GREEN, fg=BG).pack(side="left", padx=4)
+        self.load_btn = self._button(self.top_frame, "Cargar WAV", self.load_wav,
+                                     color=t["orange"], fg=t["white"])
+        self.load_btn.pack(side="left", padx=4)
 
-        # Botón Play / Pause dinámico + Botón Stop independiente
-        self.play_button = self._button(top, "Reproducir", self.toggle_play_pause)
+        self.sim_btn = self._button(self.top_frame, "Simular 440 Hz", self.simulate_tone,
+                                    color=t["amber"], fg=t["bg"])
+        self.sim_btn.pack(side="left", padx=4)
+
+        self.play_button = self._button(self.top_frame, "Reproducir", self.toggle_play_pause,
+                                        color=t["orange"], fg=t["white"])
         self.play_button.pack(side="left", padx=4)
-        self.stop_button = self._button(top, "Detener", self.stop_audio,
-                                        color=RED, fg=WHITE, state="disabled")
+
+        self.stop_button = self._button(self.top_frame, "Detener", self.stop_audio,
+                                        color=t["reddish"], fg=t["white"], state="disabled")
         self.stop_button.pack(side="left", padx=4)
 
-        body = tk.Frame(self.root, bg=BG)
-        body.pack(fill="both", expand=True, padx=20, pady=(0, 12))
-        body.columnconfigure(0, weight=3)
-        body.columnconfigure(1, weight=2)
-        body.rowconfigure(0, weight=1)
-        body.rowconfigure(1, weight=1)
+        # Cuerpo principal
+        self.body_frame = tk.Frame(self.root, bg=t["bg"])
+        self.body_frame.pack(fill="both", expand=True, padx=20, pady=(0, 10))
+        self.body_frame.columnconfigure(0, weight=3)
+        self.body_frame.columnconfigure(1, weight=2)
+        self.body_frame.rowconfigure(0, weight=1)
+        self.body_frame.rowconfigure(1, weight=1)
 
-        self.plot_panel = tk.Frame(body, bg=PANEL, padx=10, pady=10)
+        # Panel izquierdo: Gráficas + Navegaciones (Onda/Cromagrama y Pentagrama)
+        self.plot_panel = tk.Frame(self.body_frame, bg=t["panel"], padx=10, pady=10)
         self.plot_panel.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 10))
-        tk.Label(self.plot_panel, text="VISUALIZACIÓN DE LA SEÑAL, CROMAGRAMA Y PARTITURA",
-                 bg=PANEL, fg=ORANGE, font=("Segoe UI", 11, "bold")).pack(anchor="w")
 
-        self.figure = Figure(figsize=(7.2, 7.0), dpi=100, facecolor=PANEL)
+        self.plot_header = tk.Frame(self.plot_panel, bg=t["panel"])
+        self.plot_header.pack(fill="x")
+        self.plot_title_lbl = tk.Label(
+            self.plot_header,
+            text="VISUALIZACIÓN DE LA SEÑAL, CROMAGRAMA Y PARTITURA",
+            bg=t["panel"], fg=t["orange"], font=("Segoe UI", 11, "bold")
+        )
+        self.plot_title_lbl.pack(side="left")
+
+        self.range_label = tk.Label(self.plot_header, text="0.00 s – 0.00 s / 0.00 s",
+                                    bg=t["panel"], fg=t["yellow"], font=("Consolas", 9))
+        self.range_label.pack(side="right")
+
+        self.figure = Figure(figsize=(7.2, 6.4), dpi=100, facecolor=t["panel"])
         self.ax_wave = self.figure.add_subplot(311)
         self.ax_chroma = self.figure.add_subplot(312)
         self.ax_staff = self.figure.add_subplot(313)
 
         self._style_axes(self.ax_wave, "Forma de onda", "Tiempo (s)", "Amplitud")
         self._style_axes(self.ax_chroma, "Cromagrama (12 clases de altura)", "Tiempo (s)", "Nota")
-        self._style_staff_axes(self.ax_staff, "Pentagrama (Notación Formal)")
+        self._style_staff_axes(self.ax_staff, "Pentagrama (Notación Formal - Clave de Sol)")
 
-        self.figure.tight_layout(pad=2.0)
+        self.figure.tight_layout(pad=1.7)
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.plot_panel)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True, pady=(8, 0))
+        canvas_widget = self.canvas.get_tk_widget()
+        canvas_widget.pack(fill="both", expand=True, pady=(6, 4))
+        canvas_widget.bind("<MouseWheel>", self._on_canvas_wheel)
 
-        controls = tk.Frame(body, bg=PANEL, padx=14, pady=12)
-        controls.grid(row=0, column=1, sticky="nsew", pady=(0, 10))
-        tk.Label(controls, text="PROCESAMIENTO", bg=PANEL, fg=ORANGE,
-                 font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(0, 10))
+        # Barra de navegación 1: Onda + Cromagrama (Desplazamiento horizontal y Zoom)
+        self.nav_bar = tk.Frame(self.plot_panel, bg=t["panel2"], padx=8, pady=5)
+        self.nav_bar.pack(fill="x", pady=(2, 3))
 
-        self.dsp_button = self._button(controls, "1. Generar Cromagrama (DSP)",
-                                       self.run_dsp, state="disabled")
+        self.nav_win_lbl = tk.Label(self.nav_bar, text="Señal / Croma:", bg=t["panel2"], fg=t["amber"],
+                                    font=("Segoe UI", 8, "bold"))
+        self.nav_win_lbl.pack(side="left", padx=(0, 4))
+
+        self.zoom_var = tk.StringVar(value="Todo")
+        self.zoom_combo = ttk.Combobox(
+            self.nav_bar,
+            textvariable=self.zoom_var,
+            values=list(ZOOM_OPTIONS.keys()),
+            state="readonly",
+            width=7,
+            font=("Segoe UI", 8)
+        )
+        self.zoom_combo.pack(side="left", padx=(0, 4))
+        self.zoom_combo.bind("<<ComboboxSelected>>", self._on_zoom_selected)
+
+        self.zoom_in_btn = self._small_button(self.nav_bar, "+", lambda: self._step_zoom(0.5))
+        self.zoom_in_btn.pack(side="left", padx=2)
+        self.zoom_out_btn = self._small_button(self.nav_bar, "−", lambda: self._step_zoom(2.0))
+        self.zoom_out_btn.pack(side="left", padx=(2, 8))
+
+        self.h_scrollbar = ttk.Scrollbar(
+            self.nav_bar,
+            orient="horizontal",
+            style="Horizontal.TScrollbar",
+            command=self._on_hscroll
+        )
+        self.h_scrollbar.pack(side="left", fill="x", expand=True)
+
+        # Barra de navegación 2: Pentagrama Formal (Paginación y Scrollbar de notas)
+        self.staff_nav_bar = tk.Frame(self.plot_panel, bg=t["panel2"], padx=8, pady=5)
+        self.staff_nav_bar.pack(fill="x", pady=(0, 0))
+
+        self.staff_nav_lbl = tk.Label(self.staff_nav_bar, text="Pentagrama:", bg=t["panel2"],
+                                      fg=t["orange"], font=("Segoe UI", 8, "bold"))
+        self.staff_nav_lbl.pack(side="left", padx=(0, 4))
+
+        self.staff_size_var = tk.StringVar(value="12")
+        self.staff_size_combo = ttk.Combobox(
+            self.staff_nav_bar,
+            textvariable=self.staff_size_var,
+            values=["8", "12", "16", "24"],
+            state="readonly",
+            width=4,
+            font=("Segoe UI", 8)
+        )
+        self.staff_size_combo.pack(side="left", padx=(0, 4))
+        self.staff_size_combo.bind("<<ComboboxSelected>>", self._on_staff_size_changed)
+
+        self.staff_prev_btn = self._small_button(self.staff_nav_bar, "◄", lambda: self._step_staff(-1))
+        self.staff_prev_btn.pack(side="left", padx=2)
+        self.staff_next_btn = self._small_button(self.staff_nav_bar, "►", lambda: self._step_staff(1))
+        self.staff_next_btn.pack(side="left", padx=(2, 6))
+
+        self.staff_scrollbar = ttk.Scrollbar(
+            self.staff_nav_bar,
+            orient="horizontal",
+            style="Horizontal.TScrollbar",
+            command=self._on_staff_scroll
+        )
+        self.staff_scrollbar.pack(side="left", fill="x", expand=True, padx=(0, 8))
+
+        self.staff_range_label = tk.Label(self.staff_nav_bar, text="Notas 0–0 / 0",
+                                          bg=t["panel2"], fg=t["white"], font=("Consolas", 8))
+        self.staff_range_label.pack(side="right")
+
+        # Panel superior derecho: Controles de procesamiento
+        self.controls_frame = tk.Frame(self.body_frame, bg=t["panel"], padx=14, pady=12)
+        self.controls_frame.grid(row=0, column=1, sticky="nsew", pady=(0, 10))
+        self.proc_title_lbl = tk.Label(self.controls_frame, text="PROCESAMIENTO",
+                                       bg=t["panel"], fg=t["orange"],
+                                       font=("Segoe UI", 11, "bold"))
+        self.proc_title_lbl.pack(anchor="w", pady=(0, 10))
+
+        self.dsp_button = self._button(self.controls_frame, "1. Generar Cromagrama (DSP)",
+                                       self.run_dsp, state="disabled",
+                                       color=t["orange"], fg=t["white"])
         self.dsp_button.pack(fill="x", pady=4)
 
-        self.predict_button = self._button(controls, "2. Detectar notas (OpenCV)",
+        self.predict_button = self._button(self.controls_frame, "2. Detectar notas (OpenCV)",
                                            self.run_opencv_detection, state="disabled",
-                                           color=GREEN, fg=BG)
+                                           color=t["amber"], fg=t["bg"])
         self.predict_button.pack(fill="x", pady=4)
 
-        # Botón con menú desplegable para exportar PDF en la escala elegida
         self.report_button = tk.Menubutton(
-            controls,
+            self.controls_frame,
             text="Exportar reporte PDF (ms - puntual)  ▾",
-            bg=ORANGE,
-            fg=WHITE,
-            activebackground="#E06D00",
-            activeforeground=WHITE,
+            bg=t["terracotta"],
+            fg=t["white"],
+            activebackground=t["orange"],
+            activeforeground=t["white"],
             disabledforeground="#777777",
             state="disabled",
             relief="flat",
@@ -220,10 +542,10 @@ class MusicNotesApp:
         self.report_menu = tk.Menu(
             self.report_button,
             tearoff=0,
-            bg=PANEL2,
-            fg=WHITE,
-            activebackground=ORANGE,
-            activeforeground=WHITE,
+            bg=t["panel2"],
+            fg=t["white"],
+            activebackground=t["orange"],
+            activeforeground=t["white"],
             font=("Segoe UI", 9)
         )
         self.report_menu.add_command(
@@ -245,64 +567,164 @@ class MusicNotesApp:
         self.report_button.configure(menu=self.report_menu)
         self.report_button.pack(fill="x", pady=4)
 
-        self.progress = ttk.Progressbar(controls, mode="indeterminate")
+        self.progress = ttk.Progressbar(self.controls_frame, mode="indeterminate")
         self.progress.pack(fill="x", pady=(12, 5))
-        self.status_label = tk.Label(controls, text="Estado: esperando audio",
-                                     bg=PANEL, fg=MUTED, anchor="w",
+        self.status_label = tk.Label(self.controls_frame, text="Estado: esperando audio",
+                                     bg=t["panel"], fg=t["muted"], anchor="w",
                                      font=("Segoe UI", 9))
         self.status_label.pack(fill="x", pady=(3, 0))
-        self.metrics_label = tk.Label(controls, text="Frecuencia: -- Hz\nNota: --",
-                                      bg=PANEL, fg=WHITE, justify="left",
+        self.metrics_label = tk.Label(self.controls_frame, text="Frecuencia: -- Hz\nNota: --",
+                                      bg=t["panel"], fg=t["white"], justify="left",
                                       anchor="w", font=("Segoe UI", 12, "bold"))
         self.metrics_label.pack(fill="x", pady=(14, 0))
 
-        results_frame = tk.Frame(body, bg=PANEL, padx=10, pady=10)
-        results_frame.grid(row=1, column=1, sticky="nsew")
-        tk.Label(results_frame, text="NOTAS DETECTADAS (Clic en Tiempo cambia escala)",
-                 bg=PANEL, fg=ORANGE, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        # Panel inferior derecho: Tabla de resultados
+        self.results_frame = tk.Frame(self.body_frame, bg=t["panel"], padx=10, pady=10)
+        self.results_frame.grid(row=1, column=1, sticky="nsew")
+        self.results_title_lbl = tk.Label(self.results_frame, text="NOTAS DETECTADAS",
+                                          bg=t["panel"], fg=t["orange"],
+                                          font=("Segoe UI", 11, "bold"))
+        self.results_title_lbl.pack(anchor="w")
 
         columns = ("time", "note", "freq")
-        self.table = ttk.Treeview(results_frame, columns=columns,
+        self.table = ttk.Treeview(self.results_frame, columns=columns,
                                   show="headings", height=6)
         self.table.heading("time", text=SCALE_LABELS[self.current_scale],
                            command=self.cycle_table_scale)
         self.table.heading("note", text="Nota")
         self.table.heading("freq", text="Frecuencia (Hz)")
-        self.table.column("time", width=135, anchor="center")
-        self.table.column("note", width=85, anchor="center")
-        self.table.column("freq", width=115, anchor="center")
+        self.table.column("time", width=155, anchor="center")
+        self.table.column("note", width=80, anchor="center")
+        self.table.column("freq", width=110, anchor="center")
         self.table.pack(fill="both", expand=True, pady=(8, 0))
 
-        log_frame = tk.Frame(self.root, bg=PANEL, padx=12, pady=8)
-        log_frame.pack(fill="x", padx=20, pady=(0, 18))
-        tk.Label(log_frame, text="MONITOR DEL SISTEMA",
-                 bg=PANEL, fg=ORANGE, font=("Segoe UI", 9, "bold")).pack(anchor="w")
-        self.log_text = tk.Text(log_frame, height=4, bg="#0C0C0C", fg=GREEN,
-                                insertbackground=WHITE, relief="flat",
+        # Señalización inteligente en cabecera "Tiempo" + sincronización al seleccionar fila
+        self.table.bind("<Motion>", self._on_table_motion)
+        self.table.bind("<Leave>", lambda e: self._hide_header_tooltip())
+        self.table.bind("<<TreeviewSelect>>", self._on_table_select)
+
+        # Monitor del sistema
+        self.log_frame = tk.Frame(self.root, bg=t["panel"], padx=12, pady=8)
+        self.log_frame.pack(fill="x", padx=20, pady=(0, 14))
+        self.log_title_lbl = tk.Label(self.log_frame, text="MONITOR DEL SISTEMA",
+                                      bg=t["panel"], fg=t["orange"],
+                                      font=("Segoe UI", 9, "bold"))
+        self.log_title_lbl.pack(anchor="w")
+        self.log_text = tk.Text(self.log_frame, height=4, bg=t["log_bg"], fg=t["yellow"],
+                                insertbackground=t["white"], relief="flat",
                                 font=("Consolas", 9), wrap="word")
         self.log_text.pack(fill="x", pady=(5, 0))
         self.log_text.configure(state="disabled")
 
-    def _button(self, parent, text, command, color=ORANGE, fg=WHITE, state="normal"):
+    def _button(self, parent, text, command, color, fg, state="normal"):
         return tk.Button(parent, text=text, command=command, bg=color, fg=fg,
-                         activebackground=color, activeforeground=fg,
+                         activebackground=self.theme["orange_hover"], activeforeground=fg,
                          disabledforeground="#777777", state=state,
                          relief="flat", bd=0, padx=12, pady=9,
                          font=("Segoe UI", 9, "bold"), cursor="hand2")
 
+    def _small_button(self, parent, text, command):
+        t = self.theme
+        return tk.Button(parent, text=text, command=command, bg=t["grid"], fg=t["white"],
+                         activebackground=t["orange"], activeforeground=t["white"],
+                         relief="flat", bd=0, width=2, pady=1,
+                         font=("Segoe UI", 8, "bold"), cursor="hand2")
+
+    # ------------------------------------------------------------------
+    # Cambio dinámico de paleta cálida
+    # ------------------------------------------------------------------
+    def _on_theme_changed(self, _event=None):
+        name = self.theme_var.get()
+        if name in WARM_THEMES:
+            self.current_theme_name = name
+            self.theme = WARM_THEMES[name]
+            self._configure_styles()
+            self._apply_theme(redraw_plots=True)
+            self.log(f"Combinación de colores cálidos cambiada a: {name}")
+
+    def _apply_theme(self, redraw_plots=True):
+        t = self.theme
+        self.root.configure(bg=t["bg"])
+        self.header_frame.configure(bg=t["bg"])
+        self.title_col.configure(bg=t["bg"])
+        self.title_label.configure(bg=t["bg"], fg=t["white"])
+        self.subtitle_label.configure(bg=t["bg"], fg=t["orange"])
+
+        self.theme_frame.configure(bg=t["panel"])
+        self.theme_lbl.configure(bg=t["panel"], fg=t["amber"])
+
+        self.top_frame.configure(bg=t["panel"])
+        self.file_label.configure(bg=t["panel"], fg=t["white"] if self.audio is not None else t["muted"])
+        self.load_btn.configure(bg=t["orange"], fg=t["white"], activebackground=t["orange_hover"])
+        self.sim_btn.configure(bg=t["amber"], fg=t["bg"], activebackground=t["yellow"])
+        self.play_button.configure(bg=t["orange"], fg=t["white"], activebackground=t["orange_hover"])
+        self.stop_button.configure(bg=t["reddish"], fg=t["white"], activebackground=t["terracotta"])
+
+        self.body_frame.configure(bg=t["bg"])
+        self.plot_panel.configure(bg=t["panel"])
+        self.plot_header.configure(bg=t["panel"])
+        self.plot_title_lbl.configure(bg=t["panel"], fg=t["orange"])
+        self.range_label.configure(bg=t["panel"], fg=t["yellow"])
+
+        self.nav_bar.configure(bg=t["panel2"])
+        self.nav_win_lbl.configure(bg=t["panel2"], fg=t["amber"])
+        self.zoom_in_btn.configure(bg=t["grid"], fg=t["white"], activebackground=t["orange"])
+        self.zoom_out_btn.configure(bg=t["grid"], fg=t["white"], activebackground=t["orange"])
+
+        self.staff_nav_bar.configure(bg=t["panel2"])
+        self.staff_nav_lbl.configure(bg=t["panel2"], fg=t["orange"])
+        self.staff_prev_btn.configure(bg=t["grid"], fg=t["white"], activebackground=t["orange"])
+        self.staff_next_btn.configure(bg=t["grid"], fg=t["white"], activebackground=t["orange"])
+        self.staff_range_label.configure(bg=t["panel2"], fg=t["white"])
+
+        self.controls_frame.configure(bg=t["panel"])
+        self.proc_title_lbl.configure(bg=t["panel"], fg=t["orange"])
+        self.dsp_button.configure(bg=t["orange"], fg=t["white"], activebackground=t["orange_hover"])
+        self.predict_button.configure(bg=t["amber"], fg=t["bg"], activebackground=t["yellow"])
+        self.report_button.configure(bg=t["terracotta"], fg=t["white"], activebackground=t["orange"])
+        self.report_menu.configure(bg=t["panel2"], fg=t["white"], activebackground=t["orange"])
+        self.status_label.configure(bg=t["panel"], fg=t["amber"])
+        self.metrics_label.configure(bg=t["panel"], fg=t["white"])
+
+        self.results_frame.configure(bg=t["panel"])
+        self.results_title_lbl.configure(bg=t["panel"], fg=t["orange"])
+
+        self.log_frame.configure(bg=t["panel"])
+        self.log_title_lbl.configure(bg=t["panel"], fg=t["orange"])
+        self.log_text.configure(bg=t["log_bg"], fg=t["yellow"], insertbackground=t["white"])
+
+        self.figure.set_facecolor(t["panel"])
+
+        if redraw_plots:
+            if self.audio is not None:
+                self._plot_waveform()
+            else:
+                self.ax_wave.clear()
+                self._style_axes(self.ax_wave, "Forma de onda", "Tiempo (s)", "Amplitud")
+
+            if self.dsp_done and self.chroma_matrix is not None:
+                self._redraw_chroma()
+            else:
+                self.ax_chroma.clear()
+                self._style_axes(self.ax_chroma, "Cromagrama (12 clases de altura)", "Tiempo (s)", "Nota")
+
+            self._render_staff(self.results)
+
     def _style_axes(self, ax, title, xlabel, ylabel):
-        ax.set_facecolor("#171717")
-        ax.set_title(title, color=ORANGE, fontsize=10, loc="left")
-        ax.set_xlabel(xlabel, color=WHITE, fontsize=8)
-        ax.set_ylabel(ylabel, color=WHITE, fontsize=8)
-        ax.tick_params(colors=MUTED, labelsize=8)
+        t = self.theme
+        ax.set_facecolor(t["plot_bg"])
+        ax.set_title(title, color=t["orange"], fontsize=10, loc="left", fontweight="bold")
+        ax.set_xlabel(xlabel, color=t["white"], fontsize=8)
+        ax.set_ylabel(ylabel, color=t["white"], fontsize=8)
+        ax.tick_params(colors=t["muted"], labelsize=8)
         for spine in ax.spines.values():
-            spine.set_color("#444444")
-        ax.grid(True, color="#333333", linewidth=0.5, alpha=0.7)
+            spine.set_color(t["grid"])
+        ax.grid(True, color=t["grid"], linewidth=0.5, alpha=0.75)
 
     def _style_staff_axes(self, ax, title):
-        ax.set_facecolor("#171717")
-        ax.set_title(title, color=ORANGE, fontsize=10, loc="left")
+        t = self.theme
+        ax.set_facecolor(t["plot_bg"])
+        ax.set_title(title, color=t["orange"], fontsize=10, loc="left", fontweight="bold")
         ax.axis("off")
         for spine in ax.spines.values():
             spine.set_visible(False)
@@ -315,8 +737,205 @@ class MusicNotesApp:
             self.log_text.see("end")
             self.log_text.configure(state="disabled")
 
-    def _set_status(self, text, color=MUTED):
-        self.status_label.configure(text=f"Estado: {text}", fg=color)
+    def _set_status(self, text, color=None):
+        fg = color if color is not None else self.theme["muted"]
+        self.status_label.configure(text=f"Estado: {text}", fg=fg)
+
+    # ------------------------------------------------------------------
+    # Navegación horizontal sincronizada y zoom (Onda + Cromagrama)
+    # ------------------------------------------------------------------
+    def _get_audio_duration(self):
+        if self.audio is None or not self.sample_rate:
+            return 0.0
+        return len(self.audio) / float(self.sample_rate)
+
+    def _on_zoom_selected(self, _event=None):
+        label = self.zoom_var.get()
+        self.view_window_s = ZOOM_OPTIONS.get(label, None)
+        self._apply_time_viewport()
+
+    def _step_zoom(self, factor):
+        duration = self._get_audio_duration()
+        if duration <= 0:
+            return
+        current_win = self.view_window_s if self.view_window_s is not None else duration
+        new_win = current_win * factor
+
+        if new_win >= duration * 0.98:
+            self.view_window_s = None
+            self.view_start_s = 0.0
+            self.zoom_var.set("Todo")
+        else:
+            new_win = max(0.1, new_win)
+            center = self.view_start_s + current_win / 2.0
+            self.view_window_s = new_win
+            self.view_start_s = max(0.0, min(center - new_win / 2.0, duration - new_win))
+            self.zoom_var.set(f"{new_win:.2f} s")
+
+        self._apply_time_viewport()
+
+    def _on_hscroll(self, action, *args):
+        duration = self._get_audio_duration()
+        if duration <= 0 or self.view_window_s is None or self.view_window_s >= duration:
+            return
+
+        max_start = max(0.0, duration - self.view_window_s)
+        if action == "moveto":
+            frac = float(args[0])
+            self.view_start_s = np.clip(frac * duration, 0.0, max_start)
+        elif action == "scroll":
+            step_units = int(args[0])
+            what = args[1] if len(args) > 1 else "units"
+            step_s = (0.15 if what == "units" else 0.85) * self.view_window_s
+            self.view_start_s = np.clip(self.view_start_s + step_units * step_s, 0.0, max_start)
+
+        self._apply_time_viewport()
+
+    def _on_canvas_wheel(self, event):
+        duration = self._get_audio_duration()
+        if duration <= 0:
+            return
+        if event.state & 0x0004:
+            self._step_zoom(0.8 if event.delta > 0 else 1.25)
+            return
+        if self.view_window_s is None or self.view_window_s >= duration:
+            return
+        max_start = max(0.0, duration - self.view_window_s)
+        direction = -1.0 if event.delta > 0 else 1.0
+        self.view_start_s = np.clip(
+            self.view_start_s + direction * 0.2 * self.view_window_s,
+            0.0,
+            max_start
+        )
+        self._apply_time_viewport()
+
+    def _update_scroll_controls(self):
+        duration = self._get_audio_duration()
+        if duration <= 0:
+            self.h_scrollbar.set(0.0, 1.0)
+            self.range_label.configure(text="0.00 s – 0.00 s / 0.00 s")
+            return
+
+        if self.view_window_s is None or self.view_window_s >= duration:
+            self.view_start_s = 0.0
+            t_start, t_end = 0.0, duration
+            self.h_scrollbar.set(0.0, 1.0)
+        else:
+            max_start = max(0.0, duration - self.view_window_s)
+            self.view_start_s = float(np.clip(self.view_start_s, 0.0, max_start))
+            t_start = self.view_start_s
+            t_end = min(duration, t_start + self.view_window_s)
+            self.h_scrollbar.set(t_start / duration, t_end / duration)
+
+        self.range_label.configure(text=f"{t_start:.2f} s – {t_end:.2f} s / {duration:.2f} s")
+
+    def _apply_time_viewport(self):
+        duration = self._get_audio_duration()
+        self._update_scroll_controls()
+        if duration <= 0:
+            return
+
+        if self.view_window_s is None or self.view_window_s >= duration:
+            t_start, t_end = 0.0, max(duration, 0.01)
+        else:
+            t_start = self.view_start_s
+            t_end = min(max(duration, 0.01), t_start + self.view_window_s)
+
+        self.ax_wave.set_xlim(t_start, t_end)
+        self.ax_chroma.set_xlim(t_start, t_end)
+        self.canvas.draw_idle()
+
+    def _update_playback_cursors(self, time_s, visible=True):
+        if self.wave_cursor is not None:
+            self.wave_cursor.set_xdata([time_s, time_s])
+            self.wave_cursor.set_visible(visible)
+        if self.chroma_cursor is not None:
+            self.chroma_cursor.set_xdata([time_s, time_s])
+            self.chroma_cursor.set_visible(visible)
+
+    # ------------------------------------------------------------------
+    # Navegación horizontal del Pentagrama Formal
+    # ------------------------------------------------------------------
+    def _on_staff_size_changed(self, _event=None):
+        try:
+            self.staff_page_size = int(self.staff_size_var.get())
+        except ValueError:
+            self.staff_page_size = 12
+        self.staff_offset = 0
+        self._update_staff_controls()
+        if self.results:
+            self._render_staff(self.results)
+
+    def _step_staff(self, direction):
+        total = len(self.results)
+        if total <= self.staff_page_size:
+            return
+        max_offset = max(0, total - self.staff_page_size)
+        step = max(1, self.staff_page_size // 2)
+        self.staff_offset = int(np.clip(self.staff_offset + direction * step, 0, max_offset))
+        self._update_staff_controls()
+        self._render_staff(self.results)
+
+    def _on_staff_scroll(self, action, *args):
+        total = len(self.results)
+        if total <= self.staff_page_size:
+            return
+        max_offset = max(0, total - self.staff_page_size)
+        if action == "moveto":
+            frac = float(args[0])
+            self.staff_offset = int(np.clip(round(frac * total), 0, max_offset))
+        elif action == "scroll":
+            units = int(args[0])
+            what = args[1] if len(args) > 1 else "units"
+            step = 1 if what == "units" else max(1, self.staff_page_size // 2)
+            self.staff_offset = int(np.clip(self.staff_offset + units * step, 0, max_offset))
+        self._update_staff_controls()
+        self._render_staff(self.results)
+
+    def _update_staff_controls(self):
+        total = len(self.results)
+        if total == 0:
+            self.staff_offset = 0
+            self.staff_scrollbar.set(0.0, 1.0)
+            self.staff_range_label.configure(text="Notas 0–0 / 0")
+            return
+
+        max_offset = max(0, total - self.staff_page_size)
+        self.staff_offset = int(np.clip(self.staff_offset, 0, max_offset))
+        end_idx = min(total, self.staff_offset + self.staff_page_size)
+
+        self.staff_scrollbar.set(self.staff_offset / float(total), end_idx / float(total))
+        self.staff_range_label.configure(text=f"Notas {self.staff_offset + 1}–{end_idx} / {total}")
+
+    def _on_table_select(self, _event=None):
+        sel = self.table.selection()
+        if not sel or not self.results:
+            return
+        idx = self.table.index(sel[0])
+        if idx < 0 or idx >= len(self.results):
+            return
+
+        self.selected_note_idx = idx
+        item = self.results[idx]
+
+        # Ajustar página del pentagrama para mostrar la nota seleccionada
+        if idx < self.staff_offset or idx >= self.staff_offset + self.staff_page_size:
+            max_offset = max(0, len(self.results) - self.staff_page_size)
+            self.staff_offset = int(np.clip(idx - self.staff_page_size // 2, 0, max_offset))
+            self._update_staff_controls()
+
+        self._render_staff(self.results)
+
+        # Sincronizar cursor y vista temporal en Onda y Cromagrama
+        t_s = item["time_s"]
+        self._update_playback_cursors(t_s, visible=True)
+        duration = self._get_audio_duration()
+        if self.view_window_s is not None and self.view_window_s < duration:
+            max_start = max(0.0, duration - self.view_window_s)
+            self.view_start_s = float(np.clip(t_s - self.view_window_s / 2.0, 0.0, max_start))
+            self._apply_time_viewport()
+        else:
+            self.canvas.draw_idle()
 
     def _reset_results(self):
         self.stop_audio(silent=True)
@@ -326,7 +945,16 @@ class MusicNotesApp:
         self.chroma_times = None
         self.chroma_octaves = None
         self.chroma_img_path = None
+        self.chroma_cursor = None
         self.results = []
+        self.selected_note_idx = None
+
+        self.view_start_s = 0.0
+        self.view_window_s = None
+        self.zoom_var.set("Todo")
+
+        self.staff_offset = 0
+        self._update_staff_controls()
 
         for item in self.table.get_children():
             self.table.delete(item)
@@ -339,8 +967,51 @@ class MusicNotesApp:
         self.ax_chroma.clear()
         self._style_axes(self.ax_chroma, "Cromagrama (12 clases de altura)", "Tiempo (s)", "Nota")
         self.ax_staff.clear()
-        self._style_staff_axes(self.ax_staff, "Pentagrama (Notación Formal)")
-        self.canvas.draw_idle()
+        self._style_staff_axes(self.ax_staff, "Pentagrama (Notación Formal - Clave de Sol)")
+        self._apply_time_viewport()
+
+    # ------------------------------------------------------------------
+    # Señalización inteligente en cabecera "Tiempo"
+    # ------------------------------------------------------------------
+    def _on_table_motion(self, event):
+        region = self.table.identify_region(event.x, event.y)
+        column = self.table.identify_column(event.x)
+
+        if region == "heading" and column == "#1":
+            self.table.configure(cursor="hand2")
+            next_idx = (SCALES_ORDER.index(self.current_scale) + 1) % len(SCALES_ORDER)
+            next_label = SCALE_LABELS[SCALES_ORDER[next_idx]].replace(" ⇅", "")
+            self._show_header_tooltip(
+                event.x_root + 12,
+                event.y_root + 14,
+                f"Clic para cambiar a {next_label}"
+            )
+        else:
+            self._hide_header_tooltip()
+
+    def _show_header_tooltip(self, x, y, text):
+        t = self.theme
+        if self._header_tooltip is not None:
+            self._header_tooltip.geometry(f"+{x}+{y}")
+            self._header_tooltip_label.configure(text=text, bg=t["panel2"], fg=t["yellow"])
+            return
+        tw = tk.Toplevel(self.root)
+        tw.wm_overrideredirect(True)
+        tw.wm_geometry(f"+{x}+{y}")
+        self._header_tooltip_label = tk.Label(
+            tw, text=text, bg=t["panel2"], fg=t["yellow"],
+            relief="solid", borderwidth=1, padx=8, pady=4,
+            font=("Segoe UI", 8, "bold")
+        )
+        self._header_tooltip_label.pack()
+        self._header_tooltip = tw
+
+    def _hide_header_tooltip(self):
+        self.table.configure(cursor="")
+        if self._header_tooltip is not None:
+            self._header_tooltip.destroy()
+            self._header_tooltip = None
+            self._header_tooltip_label = None
 
     # ------------------------------------------------------------------
     # Carga y simulación de audio
@@ -382,9 +1053,9 @@ class MusicNotesApp:
             self.sample_rate = int(sample_rate)
             self.audio = data
             self.original_audio = data.copy()
-            self.file_label.configure(text=os.path.basename(path), fg=WHITE)
+            self.file_label.configure(text=os.path.basename(path), fg=self.theme["white"])
             self._reset_results()
-            self._set_status("audio cargado correctamente", GREEN)
+            self._set_status("audio cargado correctamente", self.theme["amber"])
             self.log(f"Archivo cargado: {path}")
             self.log(f"Frecuencia de muestreo: {self.sample_rate} Hz | Duración: {len(data)/self.sample_rate:.2f} s")
             self._plot_waveform()
@@ -399,24 +1070,28 @@ class MusicNotesApp:
         self.audio = 0.7 * np.sin(2 * np.pi * 440.0 * t)
         self.original_audio = self.audio.copy()
         self.file_path = None
-        self.file_label.configure(text="Simulación: tono puro de 440 Hz (La4)", fg=GREEN)
+        self.file_label.configure(text="Simulación: tono puro de 440 Hz (La4)", fg=self.theme["amber"])
         self._reset_results()
-        self._set_status("tono de prueba generado", GREEN)
+        self._set_status("tono de prueba generado", self.theme["amber"])
         self.log("Se generó un tono de prueba de 440 Hz (La4), duración 2 segundos.")
         self._plot_waveform()
 
     def _plot_waveform(self):
         if self.audio is None:
             return
+        t = self.theme
         self.ax_wave.clear()
         self._style_axes(self.ax_wave, "Forma de onda", "Tiempo (s)", "Amplitud")
-        duration = len(self.audio) / self.sample_rate
-        step = max(1, len(self.audio) // 12000)
+        step = max(1, len(self.audio) // 30000)
         times = np.arange(0, len(self.audio), step) / self.sample_rate
-        self.ax_wave.plot(times, self.audio[::step], color=ORANGE, linewidth=0.8)
-        self.ax_wave.set_xlim(0, max(duration, 0.01))
-        self.figure.tight_layout(pad=2.0)
-        self.canvas.draw_idle()
+        self.ax_wave.plot(times, self.audio[::step], color=t["wave_line"], linewidth=0.85)
+        current_s = self.play_offset_samples / self.sample_rate if self.sample_rate else 0.0
+        self.wave_cursor = self.ax_wave.axvline(
+            current_s, color=t["cursor"], linewidth=1.4, alpha=0.95,
+            visible=(self.is_playing or self.is_paused), zorder=5
+        )
+        self.figure.tight_layout(pad=1.7)
+        self._apply_time_viewport()
 
     # ------------------------------------------------------------------
     # Control de Reproducción: Play / Pause y Detener (Stop)
@@ -430,7 +1105,6 @@ class MusicNotesApp:
                                    "Instala sounddevice con:\npython -m pip install sounddevice")
             return
 
-        # Si está reproduciendo -> Pausar
         if self.is_playing:
             elapsed = time.monotonic() - self.play_started_at
             self.play_offset_samples = min(
@@ -445,10 +1119,12 @@ class MusicNotesApp:
                 self._play_monitor_id = None
             self.play_button.configure(text="Reanudar")
             self.stop_button.configure(state="normal")
-            self.log(f"Reproducción pausada en {self.play_offset_samples / self.sample_rate:.2f} s.")
+            pause_s = self.play_offset_samples / self.sample_rate
+            self._update_playback_cursors(pause_s, visible=True)
+            self.canvas.draw_idle()
+            self.log(f"Reproducción pausada en {pause_s:.2f} s.")
             return
 
-        # Iniciar o Reanudar desde play_offset_samples
         try:
             if self.play_offset_samples >= len(self.audio):
                 self.play_offset_samples = 0
@@ -478,7 +1154,21 @@ class MusicNotesApp:
             self.stop_audio(silent=True)
             self.log("Reproducción finalizada.")
         else:
-            self._play_monitor_id = self.root.after(100, self._schedule_playback_monitor)
+            current_s = current_sample / self.sample_rate
+            self._update_playback_cursors(current_s, visible=True)
+
+            duration = self._get_audio_duration()
+            if self.view_window_s is not None and self.view_window_s < duration:
+                if current_s > self.view_start_s + self.view_window_s or current_s < self.view_start_s:
+                    max_start = max(0.0, duration - self.view_window_s)
+                    self.view_start_s = float(np.clip(current_s, 0.0, max_start))
+                    self._apply_time_viewport()
+                else:
+                    self.canvas.draw_idle()
+            else:
+                self.canvas.draw_idle()
+
+            self._play_monitor_id = self.root.after(75, self._schedule_playback_monitor)
 
     def stop_audio(self, silent=False):
         if sd is not None:
@@ -495,6 +1185,8 @@ class MusicNotesApp:
         self.play_offset_samples = 0
         self.play_button.configure(text="Reproducir")
         self.stop_button.configure(state="disabled")
+        self._update_playback_cursors(0.0, visible=False)
+        self.canvas.draw_idle()
         if not silent:
             self.log("Reproducción detenida por completo.")
 
@@ -508,7 +1200,7 @@ class MusicNotesApp:
         self.predict_button.configure(state="disabled")
         self.report_button.configure(state="disabled")
         self.progress.start(10)
-        self._set_status("generando cromagrama (DSP)...", ORANGE)
+        self._set_status("generando cromagrama (DSP)...", self.theme["orange"])
         self.log("Paso 1: Calculando STFT y proyectando cromagrama de 12 notas.")
 
         def work():
@@ -527,7 +1219,6 @@ class MusicNotesApp:
                 octaves = np.full((12, n_frames), 4, dtype=int)
                 peak_mag = np.zeros((12, n_frames), dtype=np.float64)
 
-                # Rango musical útil: 55 Hz (La1) a 2000 Hz
                 valid_bins = np.where((freqs >= 55.0) & (freqs <= 2000.0))[0]
                 for idx in valid_bins:
                     f = freqs[idx]
@@ -537,18 +1228,15 @@ class MusicNotesApp:
                     row_energy = mag[idx, :] ** 2
                     chroma[pc, :] += row_energy
 
-                    # Conservar la octava dominante por clase de altura en cada trama
                     stronger = mag[idx, :] > peak_mag[pc, :]
                     octaves[pc, stronger] = octave
                     peak_mag[pc, stronger] = mag[idx, stronger]
 
-                # Normalización por frame para atenuar caídas de volumen
                 max_per_frame = np.max(chroma, axis=0, keepdims=True)
                 chroma_norm = np.where(max_per_frame > 1e-8,
                                        chroma / np.maximum(max_per_frame, 1e-8),
                                        0.0)
 
-                # Guardar imagen limpia del cromagrama para procesamiento OpenCV
                 img_path = os.path.join(tempfile.gettempdir(), "cromagrama_opencv.png")
                 fig_tmp = Figure(figsize=(8, 3), dpi=120)
                 ax_tmp = fig_tmp.add_axes([0, 0, 1, 1])
@@ -562,6 +1250,35 @@ class MusicNotesApp:
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _redraw_chroma(self):
+        if self.chroma_matrix is None:
+            return
+        t = self.theme
+        self.ax_chroma.clear()
+        self._style_axes(self.ax_chroma, "Cromagrama (STFT -> 12 clases de altura)", "Tiempo (s)", "Nota")
+        duration = self._get_audio_duration()
+        self.ax_chroma.imshow(
+            self.chroma_matrix,
+            aspect="auto",
+            origin="lower",
+            cmap=t["chroma_cmap"],
+            extent=[0, max(duration, 0.01), -0.5, 11.5]
+        )
+        self.ax_chroma.set_yticks(range(12))
+        self.ax_chroma.set_yticklabels(NOTE_NAMES, fontsize=7)
+
+        current_s = self.play_offset_samples / self.sample_rate if self.sample_rate else 0.0
+        self.chroma_cursor = self.ax_chroma.axvline(
+            current_s,
+            color=t["cursor"],
+            linewidth=1.4,
+            alpha=0.95,
+            visible=(self.is_playing or self.is_paused),
+            zorder=5
+        )
+        self.figure.tight_layout(pad=1.7)
+        self._apply_time_viewport()
+
     def _finish_dsp(self, chroma_norm, times, octaves, img_path):
         self.progress.stop()
         self.chroma_matrix = chroma_norm
@@ -569,32 +1286,18 @@ class MusicNotesApp:
         self.chroma_octaves = octaves
         self.chroma_img_path = img_path
 
-        self.ax_chroma.clear()
-        self._style_axes(self.ax_chroma, "Cromagrama (STFT -> 12 clases de altura)", "Tiempo (s)", "Nota")
-        duration = len(self.audio) / self.sample_rate
-        self.ax_chroma.imshow(
-            chroma_norm,
-            aspect="auto",
-            origin="lower",
-            cmap="inferno",
-            extent=[0, max(duration, 0.01), -0.5, 11.5]
-        )
-        self.ax_chroma.set_yticks(range(12))
-        self.ax_chroma.set_yticklabels(NOTE_NAMES, fontsize=7)
-
-        self.figure.tight_layout(pad=2.0)
-        self.canvas.draw_idle()
+        self._redraw_chroma()
 
         self.dsp_done = True
         self.dsp_button.configure(state="normal")
         self.predict_button.configure(state="normal")
-        self._set_status("cromagrama listo · ejecuta detección OpenCV", GREEN)
-        self.log("Cromagrama generado y exportado como imagen. Listo para análisis con OpenCV.")
+        self._set_status("cromagrama listo · ejecuta detección OpenCV", self.theme["amber"])
+        self.log("Cromagrama generado y sincronizado. Listo para análisis con OpenCV.")
 
     def _dsp_error(self, error):
         self.progress.stop()
         self.dsp_button.configure(state="normal")
-        self._set_status("error durante DSP", RED)
+        self._set_status("error durante DSP", self.theme["reddish"])
         self.log(f"Error DSP: {error}")
         messagebox.showerror("Error de procesamiento", error)
 
@@ -612,7 +1315,7 @@ class MusicNotesApp:
 
         self.predict_button.configure(state="disabled")
         self.progress.start(10)
-        self._set_status("analizando cromagrama con OpenCV...", ORANGE)
+        self._set_status("analizando cromagrama con OpenCV...", self.theme["orange"])
         self.log("Paso 2: Procesando imagen del cromagrama con OpenCV (umbralizado, morfología y contornos).")
 
         def work():
@@ -621,35 +1324,27 @@ class MusicNotesApp:
                 if img is None:
                     raise ValueError("No se pudo leer la imagen del cromagrama con OpenCV.")
 
-                # 1. Escala de grises y desenfoque gaussiano
                 gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
                 blurred = cv2.GaussianBlur(gray, (5, 5), 0)
-
-                # 2. Umbralización para aislar picos armónicos dominantes
                 _, thresh = cv2.threshold(blurred, 175, 255, cv2.THRESH_BINARY)
 
-                # 3. Operaciones morfológicas:
-                #    - Apertura: elimina impulsos de ruido cortos
-                #    - Cierre horizontal: une micro-caídas de volumen en una misma nota
                 kernel_open = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
                 kernel_close = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 1))
                 cleaned = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel_open)
                 cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel_close)
 
-                # 4. Detección de contornos (regiones tiempo-nota)
                 contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
                 h_img, w_img = cleaned.shape
-                duration = len(self.audio) / self.sample_rate
+                duration = self._get_audio_duration()
                 n_frames = self.chroma_octaves.shape[1]
 
                 detected = []
                 for cnt in contours:
                     x, y, w, h = cv2.boundingRect(cnt)
-                    if w < 4:  # Descartar artefactos residuales muy estrechos
+                    if w < 4:
                         continue
 
-                    # Centro vertical invertido (en OpenCV y=0 está arriba; en imshow origin='lower' y=0 está abajo)
                     cy = y + h / 2.0
                     pc = int(np.clip(round((1.0 - (cy / h_img)) * 11.0), 0, 11))
 
@@ -672,7 +1367,6 @@ class MusicNotesApp:
                         "midi": midi
                     })
 
-                # Ordenar cronológicamente y compactar repeticiones consecutivas inmediatas
                 detected.sort(key=lambda item: item["time_ns"])
                 compact = []
                 for item in detected:
@@ -688,22 +1382,25 @@ class MusicNotesApp:
     def _finish_prediction(self, results):
         self.progress.stop()
         self.results = results
+        self.staff_offset = 0
+        self.selected_note_idx = 0 if results else None
         self._refresh_table()
+        self._update_staff_controls()
 
         if results:
             first = results[0]
             self.metrics_label.configure(
                 text=f"Primera nota: {first['note']}\nFrecuencia: {first['freq']:.2f} Hz"
             )
-            self._set_status(f"OpenCV completado · {len(results)} notas detectadas", GREEN)
-            self.log(f"OpenCV detectó {len(results)} notas a partir de la imagen del cromagrama.")
+            self._set_status(f"OpenCV completado · {len(results)} notas detectadas", self.theme["amber"])
+            self.log(f"OpenCV detectó {len(results)} notas con mapeo diatónico en pentagrama.")
             self._render_staff(results)
         else:
             self.metrics_label.configure(text="Frecuencia: -- Hz\nNota: no identificada")
-            self._set_status("no se detectaron notas claras en el cromagrama", RED)
+            self._set_status("no se detectaron notas claras en el cromagrama", self.theme["reddish"])
             self.log("OpenCV no encontró contornos significativos en el cromagrama.")
             self.ax_staff.clear()
-            self._style_staff_axes(self.ax_staff, "Pentagrama (Notación Formal)")
+            self._style_staff_axes(self.ax_staff, "Pentagrama (Notación Formal - Clave de Sol)")
             self.canvas.draw_idle()
 
         self.predictions_done = True
@@ -727,7 +1424,9 @@ class MusicNotesApp:
         self.current_scale = SCALES_ORDER[idx]
         self.table.heading("time", text=SCALE_LABELS[self.current_scale])
         self._refresh_table()
-        self.log(f"Escala de tabla cambiada a: {SCALE_LABELS[self.current_scale]}")
+        self._hide_header_tooltip()
+        clean_name = SCALE_LABELS[self.current_scale].replace(" ⇅", "")
+        self.log(f"Escala de tabla cambiada a: {clean_name}")
 
     def _refresh_table(self):
         for item in self.table.get_children():
@@ -749,6 +1448,7 @@ class MusicNotesApp:
             return
 
         scale_tag = scale if scale in SCALE_LABELS else "ms_puntual"
+        clean_scale_label = SCALE_LABELS[scale_tag].replace(" ⇅", "")
         path = filedialog.asksaveasfilename(
             title=f"Guardar reporte ({scale_tag})",
             defaultextension=".pdf",
@@ -767,13 +1467,13 @@ class MusicNotesApp:
                           styles["Normal"]),
                 Paragraph(f"Archivo: {os.path.basename(self.file_path) if self.file_path else 'Simulación 440 Hz'}",
                           styles["Normal"]),
-                Paragraph(f"Frecuencia de muestreo: {self.sample_rate} Hz | Escala exportada: {SCALE_LABELS[scale_tag]}",
+                Paragraph(f"Frecuencia de muestreo: {self.sample_rate} Hz | Escala exportada: {clean_scale_label}",
                           styles["Normal"]),
                 Spacer(1, 14),
                 Paragraph("Notas detectadas mediante Cromagrama + OpenCV", styles["Heading2"])
             ]
 
-            data = [[SCALE_LABELS[scale_tag], "Nota estimada", "Frecuencia (Hz)"]]
+            data = [[clean_scale_label, "Nota estimada", "Frecuencia (Hz)"]]
             for item in self.results:
                 data.append([
                     self._format_time_for_scale(item, scale_tag),
@@ -785,10 +1485,10 @@ class MusicNotesApp:
 
             table = Table(data, repeatRows=1, colWidths=[140, 160, 140])
             table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(ORANGE)),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(self.theme["orange"])),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                ("BACKGROUND", (0, 1), (-1, -1), colors.whitesmoke),
+                ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#FAF6F0")),
                 ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
@@ -801,22 +1501,26 @@ class MusicNotesApp:
                           styles["Italic"])
             ])
             doc.build(story)
-            self.log(f"Reporte PDF ({SCALE_LABELS[scale_tag]}) guardado en: {path}")
+            self.log(f"Reporte PDF ({clean_scale_label}) guardado en: {path}")
             messagebox.showinfo("Reporte generado", f"Se guardó el reporte en:\n{path}")
         except Exception as exc:
             messagebox.showerror("Error al generar PDF", str(exc))
             self.log(f"Error al generar PDF: {exc}")
 
     # ------------------------------------------------------------------
-    # Renderizado de Pentagrama
+    # Renderizado de Pentagrama con Mapeo Diatónico Exacto y Navegación
     # ------------------------------------------------------------------
     def _render_staff(self, results):
         self.ax_staff.clear()
-        self._style_staff_axes(self.ax_staff, "Pentagrama (Notación Formal)")
+        self._style_staff_axes(self.ax_staff, "Pentagrama (Notación Formal - Clave de Sol)")
 
         if not results:
             self.canvas.draw_idle()
             return
+
+        start = self.staff_offset
+        end = min(len(results), start + self.staff_page_size)
+        visible_notes = results[start:end]
 
         rendered_music21 = False
         if music21 is not None:
@@ -825,7 +1529,7 @@ class MusicNotesApp:
                 s.append(music21.clef.TrebleClef())
                 s.append(music21.meter.TimeSignature("4/4"))
 
-                for item in results[:12]:
+                for item in visible_notes:
                     if item.get("midi"):
                         n = music21.note.Note(item["midi"])
                         n.quarterLength = 1.0
@@ -842,70 +1546,125 @@ class MusicNotesApp:
                     self.ax_staff.axis("off")
                     rendered_music21 = True
             except Exception as e:
-                self.log(f"Nota: music21 usará el motor gráfico vectorial interno ({e}).")
+                self.log(f"Nota: music21 usará el motor gráfico vectorial diatónico ({e}).")
 
         if not rendered_music21:
-            self._draw_matplotlib_staff(results)
+            self._draw_matplotlib_staff(visible_notes, start_index=start)
 
-        self.figure.tight_layout(pad=2.0)
+        self.figure.tight_layout(pad=1.7)
         self.canvas.draw_idle()
 
-    def _draw_matplotlib_staff(self, results):
+    def _draw_matplotlib_staff(self, visible_notes, start_index=0):
+        t = self.theme
         ax = self.ax_staff
         ax.clear()
-        self._style_staff_axes(ax, "Pentagrama (Notación Formal)")
+        self._style_staff_axes(ax, "Pentagrama (Notación Formal - Clave de Sol)")
 
+        # Calcular rango vertical dinámico para acomodar notas graves o agudas sin recortes
+        y_values = [midi_to_treble_y(it["midi"]) for it in visible_notes if it.get("midi")]
+        min_y = min(y_values) if y_values else 2.0
+        max_y = max(y_values) if y_values else 6.0
+
+        y_bottom = min(-3.8, min_y - 2.3)
+        y_top = max(8.2, max_y + 1.8)
         ax.set_xlim(0, 10)
-        ax.set_ylim(-6, 10)
+        ax.set_ylim(y_bottom, y_top)
 
-        staff_lines = [2, 3, 4, 5, 6]
+        # Las 5 líneas del pentagrama (Mi4=2, Sol4=3, Si4=4, Re5=5, Fa5=6)
+        staff_lines = [2.0, 3.0, 4.0, 5.0, 6.0]
         for y in staff_lines:
-            ax.plot([0.5, 9.5], [y, y], color=WHITE, lw=1.2, zorder=1)
+            ax.plot([0.45, 9.65], [y, y], color=t["staff_line"], lw=1.15, zorder=1)
 
-        ax.plot([0.5, 0.5], [2, 6], color=WHITE, lw=2, zorder=1)
-        ax.plot([9.5, 9.5], [2, 6], color=WHITE, lw=2, zorder=1)
-        ax.text(0.7, 3.2, "𝄞", color=ORANGE, fontsize=36, va="center", ha="center", zorder=2)
+        # Barras de inicio y cierre del sistema
+        ax.plot([0.45, 0.45], [2.0, 6.0], color=t["staff_line"], lw=2.0, zorder=2)
+        ax.plot([9.65, 9.65], [2.0, 6.0], color=t["staff_line"], lw=2.0, zorder=2)
 
-        if not results:
+        # Clave de Sol centrada sobre la segunda línea (Sol4 -> y = 3.0)
+        ax.text(0.82, 3.35, "𝄞", color=t["clef"], fontsize=35,
+                va="center", ha="center", zorder=3)
+
+        if not visible_notes:
             return
 
-        max_notes = min(len(results), 12)
-        x_positions = np.linspace(2.0, 9.0, max_notes)
+        count = len(visible_notes)
+        if count == 1:
+            x_positions = [3.2]
+        else:
+            x_positions = np.linspace(1.85, 9.15, count)
 
-        for i, item in enumerate(results[:max_notes]):
+        for local_i, item in enumerate(visible_notes):
             midi = item.get("midi")
             if not midi:
                 continue
 
-            steps_from_e4 = (midi - 64) / 2.0
-            y_pos = 2.0 + steps_from_e4
-            x = x_positions[i]
+            global_idx = start_index + local_i
+            is_selected = (self.selected_note_idx == global_idx)
+            y_pos = midi_to_treble_y(midi)
+            x = x_positions[local_i]
 
-            if y_pos < 2.0:
-                for y_add in np.arange(1.0, y_pos - 0.5, -1.0):
-                    ax.plot([x - 0.25, x + 0.25], [y_add, y_add], color="#888888", lw=1.0, zorder=1)
-            elif y_pos > 6.0:
-                for y_add in np.arange(7.0, y_pos + 0.5, 1.0):
-                    ax.plot([x - 0.25, x + 0.25], [y_add, y_add], color="#888888", lw=1.0, zorder=1)
+            # Barra divisoria de compás cada 4 notas
+            if local_i > 0 and local_i % 4 == 0:
+                x_bar = (x_positions[local_i - 1] + x) / 2.0
+                ax.plot([x_bar, x_bar], [2.0, 6.0], color=t["muted"], lw=0.9, alpha=0.65, zorder=1)
 
-            ax.plot(x, y_pos, "o", color=GREEN, markersize=8, zorder=4)
-            stem_dir = 1.8 if y_pos < 4.0 else -1.8
-            ax.plot([x + 0.08, x + 0.08], [y_pos, y_pos + stem_dir], color=GREEN, lw=1.5, zorder=3)
+            # Líneas adicionales inferiores (Do4 = 1.0, La3 = 0.0, etc.)
+            if y_pos <= 1.0:
+                lowest_line = math.ceil(y_pos)
+                for y_add in np.arange(1.0, lowest_line - 0.1, -1.0):
+                    ax.plot([x - 0.24, x + 0.24], [y_add, y_add],
+                            color=t["ledger_line"], lw=1.1, zorder=1)
 
+            # Líneas adicionales superiores (La5 = 7.0, Do6 = 8.0, etc.)
+            elif y_pos >= 7.0:
+                highest_line = math.floor(y_pos)
+                for y_add in np.arange(7.0, highest_line + 0.1, 1.0):
+                    ax.plot([x - 0.24, x + 0.24], [y_add, y_add],
+                            color=t["ledger_line"], lw=1.1, zorder=1)
+
+            head_color = t["note_highlight"] if is_selected else t["note_head"]
+            edge_color = t["white"] if is_selected else t["terracotta"]
+
+            # Halo cálido si la nota está seleccionada desde la tabla
+            if is_selected:
+                ax.plot(x, y_pos, "o", color=t["yellow"], markersize=14, alpha=0.35, zorder=3)
+
+            # Cabeza de nota
+            ax.plot(x, y_pos, "o", markerfacecolor=head_color, markeredgecolor=edge_color,
+                    markeredgewidth=1.1, markersize=8.5, zorder=5)
+
+            # Plica: hacia arriba si está por debajo de Si4 (y < 4.0), hacia abajo si y >= 4.0
+            if y_pos < 4.0:
+                ax.plot([x + 0.075, x + 0.075], [y_pos, y_pos + 2.1],
+                        color=head_color, lw=1.5, zorder=4)
+            else:
+                ax.plot([x - 0.075, x - 0.075], [y_pos, y_pos - 2.1],
+                        color=head_color, lw=1.5, zorder=4)
+
+            # Alteración sostenido (♯)
             if "♯" in item["note"]:
-                ax.text(x - 0.25, y_pos, "♯", color=GREEN, fontsize=11, fontweight="bold",
-                        va="center", ha="right", zorder=5)
+                ax.text(x - 0.20, y_pos, "♯", color=t["accidental"], fontsize=11,
+                        fontweight="bold", va="center", ha="right", zorder=6)
 
-            label_y = min(-2.5, y_pos - 2.5) if y_pos < 2.0 else -2.5
-            ax.text(x, label_y, item["note"], color=WHITE, fontsize=8, fontweight="bold",
-                    ha="right", va="top", rotation=35,
-                    bbox=dict(boxstyle="round,pad=0.15", facecolor=PANEL, edgecolor="none", alpha=0.8),
-                    zorder=6)
+            # Etiqueta inferior con nombre de nota y número de orden
+            label_y = min(y_bottom + 1.55, y_pos - 1.35) if y_pos <= 1.0 else (y_bottom + 1.55)
+            ax.text(
+                x, label_y, f"{item['note']}",
+                color=t["yellow"] if is_selected else t["white"],
+                fontsize=7.8, fontweight="bold",
+                ha="center", va="top", rotation=28,
+                bbox=dict(
+                    boxstyle="round,pad=0.16",
+                    facecolor=t["selection"] if is_selected else t["panel2"],
+                    edgecolor=t["orange"] if is_selected else "none",
+                    alpha=0.9
+                ),
+                zorder=6
+            )
 
     def _prediction_error(self, error):
         self.progress.stop()
         self.predict_button.configure(state="normal")
-        self._set_status("error al detectar notas", RED)
+        self._set_status("error al detectar notas", self.theme["reddish"])
         self.log(f"Error de detección: {error}")
         messagebox.showerror("Error de detección", error)
 
@@ -913,4 +1672,4 @@ class MusicNotesApp:
 if __name__ == "__main__":
     root = tk.Tk()
     app = MusicNotesApp(root)
-    root.mainloop()s
+    root.mainloop()
