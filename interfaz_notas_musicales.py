@@ -6,7 +6,7 @@ Instalación:
     python -m pip install numpy scipy matplotlib sounddevice reportlab music21 opencv-python
 
 Ejecución:
-    python interfaz_notas_musicales_2.py
+    python interfaz_notas_musicales_3.py
 """
 
 import os
@@ -26,6 +26,9 @@ import matplotlib
 matplotlib.use("TkAgg")
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.path import Path
+from matplotlib.patches import PathPatch, Circle
+import matplotlib.colors as mcolors
 import matplotlib.image as mpimg
 
 try:
@@ -214,6 +217,146 @@ def midi_to_treble_y(midi):
     diatonic_step = octave * 7 + DIATONIC_STEP_FROM_PC[pc]
     e4_step = 4 * 7 + 2  # Mi4 = paso 30
     return 2.0 + (diatonic_step - e4_step) * 0.5
+
+
+def _load_treble_clef_rgba(hex_color):
+    """
+    Si existe 'clave_sol.png' o 'treble_clef.png' en el directorio del script,
+    convierte su fondo claro en transparente y tiñe el trazo con `hex_color`.
+    """
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(base_dir, "clave_sol.png"),
+        os.path.join(base_dir, "treble_clef.png"),
+    ]
+    img_path = next((p for p in candidates if os.path.exists(p)), None)
+    if img_path is None:
+        return None
+
+    try:
+        raw = mpimg.imread(img_path)
+        if raw.ndim == 2:
+            gray = raw.astype(np.float32)
+        else:
+            rgb_in = raw[:, :, :3].astype(np.float32)
+            gray = 0.299 * rgb_in[:, :, 0] + 0.587 * rgb_in[:, :, 1] + 0.114 * rgb_in[:, :, 2]
+        if gray.max() > 1.0:
+            gray = gray / 255.0
+
+        alpha = np.clip(1.0 - gray, 0.0, 1.0)
+        if raw.ndim == 3 and raw.shape[2] == 4:
+            src_alpha = raw[:, :, 3].astype(np.float32)
+            if src_alpha.max() > 1.0:
+                src_alpha = src_alpha / 255.0
+            alpha = np.minimum(alpha, src_alpha)
+
+        r, g, b = mcolors.to_rgb(hex_color)
+        rgba = np.zeros((gray.shape[0], gray.shape[1], 4), dtype=np.float32)
+        rgba[:, :, 0] = r
+        rgba[:, :, 1] = g
+        rgba[:, :, 2] = b
+        rgba[:, :, 3] = alpha
+        return rgba
+    except Exception:
+        return None
+
+
+def _draw_treble_clef(ax, x_center, y_g4, color):
+    """
+    Renderiza la Clave de Sol centrada sobre la segunda línea (Sol4 -> y_g4 = 3.0).
+    Usa 'clave_sol.png' si está presente en la carpeta; de lo contrario dibuja una
+    Clave de Sol vectorial mediante curvas cúbicas de Bézier con relación de aspecto corregida.
+    """
+    xlim = ax.get_xlim()
+    ylim = ax.get_ylim()
+    fig_w, fig_h = ax.figure.get_size_inches()
+    pos = ax.get_position()
+    ax_w_in = max(fig_w * pos.width, 0.1)
+    ax_h_in = max(fig_h * pos.height, 0.1)
+    units_per_in_x = (xlim[1] - xlim[0]) / ax_w_in
+    units_per_in_y = (ylim[1] - ylim[0]) / ax_h_in
+    kx = units_per_in_x / units_per_in_y
+
+    clef_rgba = _load_treble_clef_rgba(color)
+    if clef_rgba is not None:
+        h_px, w_px = clef_rgba.shape[:2]
+        aspect_img = w_px / float(max(h_px, 1))
+        total_h = 6.2
+        total_w = total_h * aspect_img * kx
+        y_bottom_clef = y_g4 - 2.15
+        y_top_clef = y_bottom_clef + total_h
+        ax.imshow(
+            clef_rgba,
+            extent=[x_center - total_w / 2.0, x_center + total_w / 2.0,
+                    y_bottom_clef, y_top_clef],
+            aspect="auto",
+            zorder=4,
+            interpolation="bilinear"
+        )
+        return
+
+    def pt(u, v):
+        return (x_center + u * kx, y_g4 + v)
+
+    # Trazado Bézier cúbico de la Clave de Sol:
+    # 1) Espiral interior envolviendo Sol4 (v = 0.0)
+    # 2) Curva inferior sobre Mi4 (v = -1.0) y ascenso izquierdo
+    # 3) Bucle superior por encima de Fa5 (v = +3.0)
+    # 4) Asta vertical descendente hasta el remate inferior
+    vertices = [
+        pt(0.06, 0.06),     # Inicio en el corazón de la espiral (Sol4)
+        pt(0.42, 0.42),     # Control 1: sube hacia derecha
+        pt(0.58, -0.22),    # Control 2: baja por derecha
+        pt(0.04, -0.88),    # Punto bajo de la panza (cerca de Mi4)
+        pt(-0.66, -0.82),   # Control 1: curva izquierda inferior
+        pt(-0.78, 0.35),    # Control 2: flanco izquierdo
+        pt(-0.18, 1.25),    # Hombro izquierdo
+        pt(0.36, 2.05),     # Control 1: ascenso al lazo superior
+        pt(0.40, 3.65),     # Control 2: cima derecha del lazo
+        pt(0.06, 3.85),     # Cúspide de la Clave de Sol
+        pt(-0.24, 3.65),    # Control 1: giro superior izquierdo
+        pt(-0.14, 2.10),    # Control 2: descenso del asta
+        pt(0.02, 0.15),     # Cruce central por Sol4
+        pt(0.14, -1.15),    # Control 1: tramo inferior del asta
+        pt(0.16, -2.12),    # Control 2: base del asta
+        pt(-0.14, -2.15),   # Gancho inferior
+        pt(-0.34, -2.14),   # Control 1: vuelta del remate
+        pt(-0.38, -1.86),   # Control 2: subida del remate
+        pt(-0.24, -1.80),   # Final del gancho
+    ]
+
+    codes = [
+        Path.MOVETO,
+        Path.CURVE4, Path.CURVE4, Path.CURVE4,
+        Path.CURVE4, Path.CURVE4, Path.CURVE4,
+        Path.CURVE4, Path.CURVE4, Path.CURVE4,
+        Path.CURVE4, Path.CURVE4, Path.CURVE4,
+        Path.CURVE4, Path.CURVE4, Path.CURVE4,
+        Path.CURVE4, Path.CURVE4, Path.CURVE4,
+    ]
+
+    clef_path = Path(vertices, codes)
+    patch = PathPatch(
+        clef_path,
+        facecolor="none",
+        edgecolor=color,
+        linewidth=2.3,
+        capstyle="round",
+        joinstyle="round",
+        zorder=4,
+    )
+    ax.add_patch(patch)
+
+    # Punto ornamental en el remate inferior de la clave
+    dot = Circle(pt(-0.22, -1.82), radius=0.13, facecolor=color, edgecolor="none", zorder=5)
+    dot.set_transform(
+        matplotlib.transforms.Affine2D().scale(kx, 1.0).translate(
+            *pt(-0.22, -1.82)
+        ) + ax.transData
+    )
+    # Reemplazar centro antes de escalar para mantener círculo perfecto en pantalla
+    dot.center = (0.0, 0.0)
+    ax.add_patch(dot)
 
 
 class MusicNotesApp:
@@ -1465,7 +1608,7 @@ class MusicNotesApp:
                 text=f"Primera nota: {first['note']}\nFrecuencia: {first['freq']:.2f} Hz"
             )
             self._set_status(f"OpenCV completado · {len(results)} notas detectadas", self.theme["amber"])
-            self.log(f"OpenCV detectó {len(results)} notas con mapeo diatónico en pentagrama.")
+            self.log(f"OpenCV detectó {len(results)} notas con mapeo diatónico en Clave de Sol.")
             self._render_staff(results)
         else:
             self.metrics_label.configure(text="Frecuencia: -- Hz\nNota: no identificada")
@@ -1580,7 +1723,7 @@ class MusicNotesApp:
             self.log(f"Error al generar PDF: {exc}")
 
     # ------------------------------------------------------------------
-    # Renderizado de Pentagrama con Mapeo Diatónico Exacto y Navegación
+    # Renderizado de Pentagrama con Mapeo Diatónico Exacto y Clave de Sol
     # ------------------------------------------------------------------
     def _render_staff(self, results):
         self.ax_staff.clear()
@@ -1650,9 +1793,8 @@ class MusicNotesApp:
         ax.plot([0.45, 0.45], [2.0, 6.0], color=t["staff_line"], lw=2.0, zorder=2)
         ax.plot([9.65, 9.65], [2.0, 6.0], color=t["staff_line"], lw=2.0, zorder=2)
 
-        # Clave de Sol centrada sobre la segunda línea (Sol4 -> y = 3.0)
-        ax.text(0.82, 3.35, "𝄞", color=t["clef"], fontsize=32,
-                va="center", ha="center", zorder=3)
+        # Clave de Sol anclada exactamente sobre la segunda línea (Sol4 -> y = 3.0)
+        _draw_treble_clef(ax, x_center=0.92, y_g4=3.0, color=t["clef"])
 
         if not visible_notes:
             return
@@ -1661,7 +1803,7 @@ class MusicNotesApp:
         if count == 1:
             x_positions = [3.2]
         else:
-            x_positions = np.linspace(1.85, 9.15, count)
+            x_positions = np.linspace(1.95, 9.15, count)
 
         for local_i, item in enumerate(visible_notes):
             midi = item.get("midi")
